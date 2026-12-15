@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-0312
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.freshwaterfishingfleetops.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-0312")
+  (:iri-base "https://itonami.cloud/ns/freshwater-fishing-fleet-ops#")
+
+  (class :freshwater-fishing-fleet-ops/CatchRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/speciesCode :freshwater-fishing-fleet-ops/quantityKg :freshwater-fishing-fleet-ops/quotaConsumed :freshwater-fishing-fleet-ops/loggedAt])
+    (:invariant "sum(quantityKg) per vessel per season <= vesselQuotaLimit")
+    (:meaning "Enforces that no vessel's cumulative catch quantity exceeds its seasonal quota allocation."))
+
+  (class :freshwater-fishing-fleet-ops/Vessel
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/vesselName :freshwater-fishing-fleet-ops/homePort :freshwater-fishing-fleet-ops/engineHours :freshwater-fishing-fleet-ops/isOperational])
+    (:invariant "severity in ['high','critical'] implies isEscalated == true")
+    (:meaning "Guarantees that every safety concern with severity 'high' or 'critical' is escalated within the reporting window."))
+
+  (class :freshwater-fishing-fleet-ops/MaintenanceOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/taskDescription :freshwater-fishing-fleet-ops/estimatedCostYen :freshwater-fishing-fleet-ops/scheduledDate :freshwater-fishing-fleet-ops/isCompleted])
+    (:invariant "isOperational == false implies no new CatchRecord or SupplyOrder may be created")
+    (:meaning "Prevents new catch records or supply orders from being created for vessels with unresolved critical safety concerns."))
+
+  (class :freshwater-fishing-fleet-ops/SafetyConcern
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/concernType :freshwater-fishing-fleet-ops/severity :freshwater-fishing-fleet-ops/reportedAt :freshwater-fishing-fleet-ops/isEscalated])
+    (:invariant "engineHours >= serviceIntervalHours implies a pending MaintenanceOrder exists")
+    (:meaning "Ensures maintenance orders are scheduled within a reasonable timeframe relative to engine hours accumulation."))
+
+  (class :freshwater-fishing-fleet-ops/SupplyOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/itemCategory :freshwater-fishing-fleet-ops/quantity :freshwater-fishing-fleet-ops/estimatedCostYen :freshwater-fishing-fleet-ops/requestedAt])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A procurement proposal for fuel, gear, or provisions needed by the fleet."))
+
+  (class :freshwater-fishing-fleet-ops/FleetOperator
+    (:extends [:kotoba/Resource])
+    (:implements [:freshwater-fishing-fleet-ops/DomainGovernedArtifact])
+    (:primary-key :freshwater-fishing-fleet-ops/entityId)
+    (:required [:freshwater-fishing-fleet-ops/entityId :freshwater-fishing-fleet-ops/operatorName :freshwater-fishing-fleet-ops/licenseNumber :freshwater-fishing-fleet-ops/activeVesselCount :freshwater-fishing-fleet-ops/lastActiveAt])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "The human coordinator responsible for reviewing catch records, approving maintenance, and managing safety escalations."))
+
+  (relation :freshwater-fishing-fleet-ops/catchRecordForVessel
+    (:from :freshwater-fishing-fleet-ops/CatchRecord)
+    (:to :freshwater-fishing-fleet-ops/Vessel)
+    (:foreign-key :freshwater-fishing-fleet-ops/entityId))
+
+  (relation :freshwater-fishing-fleet-ops/maintenanceOrderForVessel
+    (:from :freshwater-fishing-fleet-ops/MaintenanceOrder)
+    (:to :freshwater-fishing-fleet-ops/Vessel)
+    (:foreign-key :freshwater-fishing-fleet-ops/entityId))
+
+  (relation :freshwater-fishing-fleet-ops/safetyConcernForVessel
+    (:from :freshwater-fishing-fleet-ops/SafetyConcern)
+    (:to :freshwater-fishing-fleet-ops/Vessel)
+    (:foreign-key :freshwater-fishing-fleet-ops/entityId))
+
+  (relation :freshwater-fishing-fleet-ops/supplyOrderForVessel
+    (:from :freshwater-fishing-fleet-ops/SupplyOrder)
+    (:to :freshwater-fishing-fleet-ops/Vessel)
+    (:foreign-key :freshwater-fishing-fleet-ops/entityId))
+
+  (relation :freshwater-fishing-fleet-ops/operatorManagesVessel
+    (:from :freshwater-fishing-fleet-ops/FleetOperator)
+    (:to :freshwater-fishing-fleet-ops/Vessel)
+    (:foreign-key :freshwater-fishing-fleet-ops/entityId))
+
+  (action :freshwater-fishing-fleet-ops/log-catch-record
+    (:target :freshwater-fishing-fleet-ops/CatchRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create a new catch record entry linking species, quantity, and quota data to a specific vessel."))
+
+  (action :freshwater-fishing-fleet-ops/propose-maintenance-order
+    (:target :freshwater-fishing-fleet-ops/MaintenanceOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Submit a new maintenance proposal for a vessel's engine, gear, or hull with estimated cost and scheduling."))
+
+  (action :freshwater-fishing-fleet-ops/flag-safety-concern
+    (:target :freshwater-fishing-fleet-ops/SafetyConcern)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Raise a safety concern (vessel defect, water-level hazard, or weather warning) and trigger escalation to the vessel operator."))
+
+  (action :freshwater-fishing-fleet-ops/submit-supply-order
+    (:target :freshwater-fishing-fleet-ops/SupplyOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create a procurement proposal for fuel, gear, or provisions with quantity and cost estimates."))
+
+  (action :freshwater-fishing-fleet-ops/escalate-safety-concern
+    (:target :freshwater-fishing-fleet-ops/SafetyConcern)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Mark a safety concern as escalated to the vessel operator and record the escalation timestamp."))
+
+  (action :freshwater-fishing-fleet-ops/complete-maintenance-order
+    (:target :freshwater-fishing-fleet-ops/MaintenanceOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Mark a maintenance order as completed and update the vessel's operational status."))
+
+)
